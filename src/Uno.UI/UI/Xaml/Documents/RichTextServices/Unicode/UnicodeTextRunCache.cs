@@ -39,6 +39,20 @@ internal sealed class UnicodeTextRunCache : TextRunCache
 		return null;
 	}
 
+	/// <summary>The layout a page's paragraph has now, whatever its width, for its next layout to reuse the shaping of.</summary>
+	public UnicodeParagraphLayout? FindAnyWidth(TextSource source)
+	{
+		foreach (var layout in _layouts)
+		{
+			if (ReferenceEquals(layout.LayoutKey.Source, source))
+			{
+				return layout;
+			}
+		}
+
+		return null;
+	}
+
 	// Replaces the layout of the same page's paragraph, whatever its width.
 	public void Add(UnicodeParagraphLayout layout)
 	{

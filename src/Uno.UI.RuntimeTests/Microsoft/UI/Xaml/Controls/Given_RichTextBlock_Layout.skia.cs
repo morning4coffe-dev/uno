@@ -221,6 +221,94 @@ public class Given_RichTextBlock_Layout
 	}
 
 	[TestMethod]
+	public async Task When_Resized_Reuses_Shaping()
+	{
+		// A first layout shapes once; the first resize keeps its shaping, and later widths only break the lines again.
+		var sut = new RichTextBlock { Width = 300, FontSize = 20, TextWrapping = TextWrapping.Wrap };
+		sut.Blocks.Add(P(R(string.Concat(Enumerable.Repeat("Uno Platform \u05E9\u05DC\u05D5\u05DD \u0645\u0631\u062D\u0628\u0627 123 ", 8)))));
+
+		try
+		{
+			await Show(sut, 340, 600);
+			var first = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.IsFalse(first.Text.KeepsShaping, "A paragraph's first layout should keep nothing");
+
+			sut.Width = 200;
+			await WindowHelper.WaitForIdle();
+			var second = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.IsTrue(second.Text.KeepsShaping, "A resized layout should keep its shaping for the next one");
+
+			sut.Width = 130;
+			await WindowHelper.WaitForIdle();
+			var third = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.AreNotSame(second, third, "The new width should have its own layout");
+			Assert.IsGreaterThan(second.Text.VisualLineCount, third.Text.VisualLineCount);
+			Assert.IsTrue(third.Text.SharesShapingWith(second.Text), "The new width should reuse the shaping");
+		}
+		finally
+		{
+			WindowHelper.WindowContent = null;
+		}
+	}
+
+	[TestMethod]
+	public async Task When_Trimmed_Twin_Shares_Shaping()
+	{
+		var sut = new RichTextBlock { Width = 200, FontSize = 20, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2 };
+		sut.Blocks.Add(P(R(string.Join(" ", Enumerable.Repeat("The quick brown fox jumps over the lazy dog.", 4)))));
+
+		try
+		{
+			await Show(sut, 240, 400);
+			var first = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.IsNotEmpty(first.TwinsForTests, "The ellipsis line should be read from a trimmed twin");
+			Assert.IsFalse(first.TwinsForTests[0].Text.KeepsShaping, "A first layout's twin should keep nothing, as its base");
+
+			sut.Width = 180;
+			await WindowHelper.WaitForIdle();
+			var layout = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.IsTrue(layout.Text.KeepsShaping, "A resized layout should keep its shaping");
+			Assert.IsNotEmpty(layout.TwinsForTests, "The ellipsis line should be read from a trimmed twin");
+			foreach (var twin in layout.TwinsForTests)
+			{
+				Assert.IsTrue(twin.Text.SharesShapingWith(layout.Text), "A twin should reuse its base's shaping");
+			}
+		}
+		finally
+		{
+			WindowHelper.WindowContent = null;
+		}
+	}
+
+	[TestMethod]
+	public async Task When_Text_Changes_Shaping_Is_Not_Reused()
+	{
+		var run = R("Uno Platform \u05E9\u05DC\u05D5\u05DD");
+		var sut = new RichTextBlock { Width = 300, FontSize = 20, TextWrapping = TextWrapping.Wrap };
+		sut.Blocks.Add(P(run));
+
+		try
+		{
+			await Show(sut, 340, 400);
+			sut.Width = 280;
+			await WindowHelper.WaitForIdle();
+			var before = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.IsTrue(before.Text.KeepsShaping, "A resized layout should keep its shaping");
+
+			run.Text = "Uno Platform \u0645\u0631\u062D\u0628\u0627";
+			sut.Width = 250;
+			await WindowHelper.WaitForIdle();
+
+			var after = GetRecordedLines(sut.GetPageNode()!)[0].Line.Layout.Base;
+			Assert.IsFalse(after.Text.SharesShapingWith(before.Text), "Changed text should be shaped again");
+		}
+		finally
+		{
+			WindowHelper.WindowContent = null;
+		}
+	}
+
+	[TestMethod]
 	public async Task When_Overflows_Resized_Keep_Only_Current_Widths()
 	{
 		// A master and three narrower overflows, resized several times: the cache keeps at most one layout per page, each

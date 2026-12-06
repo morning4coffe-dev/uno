@@ -63,7 +63,8 @@ internal sealed class UnicodeTextFormatter : TextFormatter
 			}
 			else
 			{
-				layout = UnicodeParagraphLayout.Create(key, source, textParagraphProperties);
+				// A resize lays the paragraph out at the new width from the shaping of the old one.
+				layout = UnicodeParagraphLayout.Create(key, source, textParagraphProperties, cache?.FindAnyWidth(textSource));
 				cache?.Add(layout);
 			}
 

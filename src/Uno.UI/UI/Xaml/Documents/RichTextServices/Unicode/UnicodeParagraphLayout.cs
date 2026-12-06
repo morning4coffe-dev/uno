@@ -55,6 +55,9 @@ internal sealed class UnicodeParagraphLayout
 	// Shared by the paragraphs without objects, and never written: only an object is measured into it.
 	private static readonly Dictionary<InlineUIContainer, ObjectEntry> _noObjects = new();
 
+	// Passed as the previous layout when there is no shaping to reuse yet, so that UnicodeText keeps this layout's.
+	private static readonly IParsedText _noPreviousLayout = ParsedText.Empty;
+
 	private readonly bool _nodeTextIsEmpty;
 	private readonly int _firstLineEnd;
 
@@ -86,7 +89,8 @@ internal sealed class UnicodeParagraphLayout
 		UnicodeParagraphLayout? @base,
 		TextTrimming trimming,
 		double trimmingWidth,
-		int? forcedEllipsisLine)
+		int? forcedEllipsisLine,
+		UnicodeParagraphLayout? previous = null)
 	{
 		LayoutKey = key;
 		_inlines = inlines;
@@ -108,7 +112,7 @@ internal sealed class UnicodeParagraphLayout
 			_textLengths[i] = inlines[i].GetText().Length;
 		}
 
-		Text = Build(forcedEllipsisLine);
+		Text = Build(forcedEllipsisLine, previous);
 		_firstLineEnd = Text.GetLineInfo(0).End;
 	}
 
@@ -146,7 +150,12 @@ internal sealed class UnicodeParagraphLayout
 		return line;
 	}
 
-	public static UnicodeParagraphLayout Create(in Key key, IUnicodeParagraphSource source, TextParagraphProperties properties)
+	/// <param name="previous">
+	/// The layout this one replaces, at another width: its shaping is reused if the paragraph's text and formatting are
+	/// the same. A paragraph's first layout shapes once and keeps nothing, as most are never laid out again; a second
+	/// layout keeps its shaping for the ones after it.
+	/// </param>
+	public static UnicodeParagraphLayout Create(in Key key, IUnicodeParagraphSource source, TextParagraphProperties properties, UnicodeParagraphLayout? previous = null)
 	{
 		var inlines = source.GetLeafInlines();
 
@@ -171,7 +180,7 @@ internal sealed class UnicodeParagraphLayout
 
 		if (placeholders is null || containers is null)
 		{
-			return new UnicodeParagraphLayout(key, inlines, properties, source, [], [], [], _noObjects, nodeLength == 0, null, TextTrimming.None, key.WrappingWidth, null);
+			return new UnicodeParagraphLayout(key, inlines, properties, source, [], [], [], _noObjects, nodeLength == 0, null, TextTrimming.None, key.WrappingWidth, null, previous?.Base);
 		}
 
 		var nodePositions = new int[placeholders.Count];
@@ -196,7 +205,7 @@ internal sealed class UnicodeParagraphLayout
 			null);
 	}
 
-	private UnicodeText Build(int? forcedEllipsisLine)
+	private UnicodeText Build(int? forcedEllipsisLine, UnicodeParagraphLayout? previous)
 	{
 		var options = new UnicodeTextOptions
 		{
@@ -230,7 +239,11 @@ internal sealed class UnicodeParagraphLayout
 			alignmentIncludesTrailingWhitespace: false,
 			ignoreTrailingCharacterSpacing: true,
 			out _,
-			options: options);
+			options: options,
+			// Shaping that holds an object isn't reused: the object's size is measured when shaping.
+			previousLayout: _containers.Length > 0 || previous is null ? null
+				: previous.Text.KeepsShaping ? previous.Text
+				: _noPreviousLayout);
 	}
 
 	/// <summary>
@@ -398,7 +411,10 @@ internal sealed class UnicodeParagraphLayout
 			this,
 			style,
 			width,
-			forced ? line : null);
+			forced ? line : null,
+			// A twin trims the same text, so it shares the base's shaping, when the base keeps one, and only breaks the lines
+			// again. Otherwise it shapes once too, like the paragraph's first layout.
+			Text.KeepsShaping ? this : null);
 		twins.Insert(0, created);
 		return created;
 	}
